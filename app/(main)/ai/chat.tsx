@@ -150,20 +150,13 @@ function formatMessageTime(isoString?: string): string {
 }
 
 /**
- * Renders markdown-lite text (**bold** and bullet lines) cleanly in React Native,
- * with support for typewriter streaming cursor.
+ * Renders markdown-lite text (**bold** and bullet lines) cleanly in React Native.
  */
-function FormattedAssistantText({
-  content,
-  isStreaming = false,
-}: {
-  content: string;
-  isStreaming?: boolean;
-}) {
+function FormattedAssistantText({ content }: { content: string }) {
   const { colors } = useAppTheme();
   const lines = content.split('\n');
 
-  const renderInlineBold = (lineText: string, keyPrefix: string, isLastLine: boolean) => {
+  const renderInlineBold = (lineText: string, keyPrefix: string) => {
     const tokens: Array<{ text: string; isBold: boolean }> = [];
     const parts = lineText.split(/(\*\*[^*]*\*\*?)/g);
 
@@ -172,8 +165,6 @@ function FormattedAssistantText({
       if (!part) continue;
       if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
         tokens.push({ text: part.slice(2, -2), isBold: true });
-      } else if (part.startsWith('**') && isStreaming) {
-        tokens.push({ text: part.slice(2), isBold: true });
       } else {
         tokens.push({ text: part, isBold: false });
       }
@@ -192,9 +183,6 @@ function FormattedAssistantText({
             {tok.text}
           </Text>
         ))}
-        {isStreaming && isLastLine && (
-          <Text style={{ color: PALETTE.saffron, fontFamily: 'Manrope_800ExtraBold' }}> ▊</Text>
-        )}
       </>
     );
   };
@@ -207,14 +195,13 @@ function FormattedAssistantText({
 
         const isBullet = /^[-*•]\s+/.test(trimmed);
         const cleanLine = isBullet ? trimmed.replace(/^[-*•]\s+/, '') : trimmed;
-        const isLastLine = lineIdx === lines.length - 1;
 
         if (isBullet) {
           return (
             <View key={`line-${lineIdx}`} style={styles.bulletRow}>
               <View style={styles.bulletDot} />
               <Text style={[styles.assistantBubbleText, { color: colors.textPrimary, flex: 1 }]}>
-                {renderInlineBold(cleanLine, `l-${lineIdx}`, isLastLine)}
+                {renderInlineBold(cleanLine, `l-${lineIdx}`)}
               </Text>
             </View>
           );
@@ -222,71 +209,11 @@ function FormattedAssistantText({
 
         return (
           <Text key={`line-${lineIdx}`} style={[styles.assistantBubbleText, { color: colors.textPrimary }]}>
-            {renderInlineBold(cleanLine, `l-${lineIdx}`, isLastLine)}
+            {renderInlineBold(cleanLine, `l-${lineIdx}`)}
           </Text>
         );
       })}
     </View>
-  );
-}
-
-/**
- * Animated typewriter effect that outputs ChatGPT-style streaming text chunk-by-chunk
- */
-function TypewriterAssistantText({
-  fullContent,
-  onComplete,
-  onProgress,
-}: {
-  fullContent: string;
-  onComplete?: () => void;
-  onProgress?: () => void;
-}) {
-  const [displayedLength, setDisplayedLength] = useState(1);
-  const onCompleteRef = useRef(onComplete);
-  const onProgressRef = useRef(onProgress);
-  onCompleteRef.current = onComplete;
-  onProgressRef.current = onProgress;
-
-  useEffect(() => {
-    if (!fullContent) {
-      onCompleteRef.current?.();
-      return;
-    }
-
-    let currentIndex = 1;
-    const totalLength = fullContent.length;
-    // Chunk size: 2 to 6 characters so the animation feels snappy and finishes in ~1.5 - 2.5s
-    const chunkSize = Math.max(2, Math.min(6, Math.ceil(totalLength / 120)));
-    let lastScrollTick = 0;
-
-    const timer = setInterval(() => {
-      currentIndex = Math.min(totalLength, currentIndex + chunkSize);
-      setDisplayedLength(currentIndex);
-
-      const now = Date.now();
-      if (now - lastScrollTick > 90) {
-        lastScrollTick = now;
-        onProgressRef.current?.();
-      }
-
-      if (currentIndex >= totalLength) {
-        clearInterval(timer);
-        onCompleteRef.current?.();
-      }
-    }, 18);
-
-    return () => clearInterval(timer);
-  }, [fullContent]);
-
-  const partialText = fullContent.slice(0, displayedLength);
-  const isStreaming = displayedLength < fullContent.length;
-
-  return (
-    <FormattedAssistantText
-      content={partialText}
-      isStreaming={isStreaming}
-    />
   );
 }
 
@@ -303,7 +230,6 @@ export default function AiAssistantChatScreen() {
   const [pendingImage, setPendingImage] = useState<CapturedChatImage | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
-  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   // In-chat Camera Modal state (never navigates away from AI Coach)
@@ -327,7 +253,6 @@ export default function AiAssistantChatScreen() {
       const data = await aiApi.getAssistantContext();
       setTodayNutrition(data.todayNutrition || null);
       setConversationId(data.activeConversation?.id || null);
-      setStreamingMessageId(null);
       setMessages((prev) => {
         const incoming = data.activeConversation?.messages || [];
         if (prev.length === 0) return incoming;
@@ -424,7 +349,6 @@ export default function AiAssistantChatScreen() {
     setIsDrawerOpen(false);
     if (isSending) return;
     setErrorBanner(null);
-    setStreamingMessageId(null);
     try {
       const data = await aiApi.startNewConversation();
       setTodayNutrition(data.todayNutrition || null);
@@ -440,7 +364,6 @@ export default function AiAssistantChatScreen() {
   const handleSelectConversation = async (id: string) => {
     setIsDrawerOpen(false);
     if (id === conversationId) return;
-    setStreamingMessageId(null);
     try {
       const data = await aiApi.openConversation(id);
       setTodayNutrition(data.todayNutrition || null);
@@ -507,7 +430,6 @@ export default function AiAssistantChatScreen() {
         savedUserMsg,
         res.assistantMessage,
       ]);
-      setStreamingMessageId(res.assistantMessage.id);
       scrollToBottom(true);
     } catch (err: any) {
       setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id));
@@ -708,7 +630,6 @@ export default function AiAssistantChatScreen() {
                 }
 
                 const toolBadge = formatToolBadgeLabel(msg.toolsUsed);
-                const isThisStreaming = msg.id === streamingMessageId;
 
                 return (
                   <View key={msg.id} style={styles.assistantMessageRow}>
@@ -716,10 +637,7 @@ export default function AiAssistantChatScreen() {
                       <Sparkles size={14} color={PALETTE.saffron} strokeWidth={2.4} />
                     </View>
                     <View style={styles.assistantBubbleWrap}>
-                      <TouchableOpacity
-                        activeOpacity={0.95}
-                        disabled={!isThisStreaming}
-                        onPress={() => setStreamingMessageId(null)}
+                      <View
                         style={[styles.assistantBubble, { backgroundColor: colors.surface, borderColor: colors.border }]}
                       >
                         {toolBadge && (
@@ -728,16 +646,8 @@ export default function AiAssistantChatScreen() {
                             <Text style={styles.toolBadgeText}>{toolBadge}</Text>
                           </View>
                         )}
-                        {isThisStreaming ? (
-                          <TypewriterAssistantText
-                            fullContent={msg.content}
-                            onComplete={() => setStreamingMessageId(null)}
-                            onProgress={() => scrollToBottom(false)}
-                          />
-                        ) : (
-                          <FormattedAssistantText content={msg.content} />
-                        )}
-                      </TouchableOpacity>
+                        <FormattedAssistantText content={msg.content} />
+                      </View>
                       {Boolean(timeString) && (
                         <Text style={[styles.messageTimestamp, styles.assistantTimestamp, { color: colors.textSecondary }]}>
                           {timeString}
