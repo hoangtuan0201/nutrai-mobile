@@ -48,6 +48,7 @@ export const CalorieRemainingCard: React.FC<CalorieRemainingCardProps> = React.m
     const handleTargetPress =
       onTargetPress || (() => router.push('/(main)/progress/calorie'));
 
+    // Kiểm tra có vượt mục tiêu calo không & tính các mốc giá trị đích (làm tròn >= 0)
     const isOverCalories = consumedCalories > targetCalories;
     const endCal = Math.max(0, Math.round(consumedCalories));
     const endBadgeCal = isOverCalories
@@ -57,6 +58,7 @@ export const CalorieRemainingCard: React.FC<CalorieRemainingCardProps> = React.m
     const endC = Math.max(0, Math.round(consumedCarbs));
     const endF = Math.max(0, Math.round(consumedFat));
 
+    // Tính phần trăm độ rộng đích cho 4 thanh tiến độ (giới hạn tối đa 100%)
     const endCalPct = Math.min(
       100,
       targetCalories > 0 ? (consumedCalories / targetCalories) * 100 : 0,
@@ -74,10 +76,10 @@ export const CalorieRemainingCard: React.FC<CalorieRemainingCardProps> = React.m
       targetFat > 0 ? (consumedFat / targetFat) * 100 : 0,
     );
 
-    // Animated.Value (0 -> 1) drives all 4 progress bars smoothly via interpolation
+    // 1 biến Animated.Value (chạy 0 -> 1) điều khiển đồng thời cả 4 thanh bar qua interpolate()
     const barProgress = useRef(new Animated.Value(0)).current;
 
-    // Number counter state (throttled so React only re-renders ~20 times during sweep)
+    // State lưu 5 con số hiển thị đang chạy hiệu ứng đếm tăng dần
     const [counters, setCounters] = useState({
       cal: 0,
       badgeCal: 0,
@@ -86,11 +88,14 @@ export const CalorieRemainingCard: React.FC<CalorieRemainingCardProps> = React.m
       f: 0,
     });
 
+    // Lưu mốc trigger trước đó (${dateKey}-${focusKey}) để biết khi nào cần reset chạy lại từ 0
     const prevTriggerRef = useRef(`${dateKey}-${focusKey}`);
     const currentCountersRef = useRef(counters);
 
     useEffect(() => {
       const nextTrigger = `${dateKey}-${focusKey}`;
+      // isFreshSweep = true khi đổi ngày hoặc quay lại tab Home -> chạy lại từ 0
+      // isFreshSweep = false khi dữ liệu cập nhật tại chỗ -> chạy nối tiếp từ số hiện tại
       const isFreshSweep = prevTriggerRef.current !== nextTrigger;
       prevTriggerRef.current = nextTrigger;
 
@@ -106,12 +111,14 @@ export const CalorieRemainingCard: React.FC<CalorieRemainingCardProps> = React.m
       let animId: number;
       let timerId: ReturnType<typeof setTimeout>;
       const duration = 520;
+      // Đường cong Ease-Out Cubic: chạy nhanh lúc đầu và chậm dần mượt mà về đích
       const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
-      // Delay 45ms on tab/date switch so screen transition finishes painting before animation starts
+      // Chờ 45ms khi đổi tab/ngày để hiệu ứng chuyển màn hình vẽ xong trước, tránh giật khung hình
       const startDelay = isFreshSweep ? 45 : 0;
 
       timerId = setTimeout(() => {
+        // 1. Chạy animation giãn thanh progress bar (useNativeDriver: false vì animate thuộc tính layout 'width')
         Animated.timing(barProgress, {
           toValue: 1,
           duration,
@@ -122,13 +129,14 @@ export const CalorieRemainingCard: React.FC<CalorieRemainingCardProps> = React.m
         let startTime: number | null = null;
         let lastEmitTime = 0;
 
+        // 2. Chạy vòng lặp requestAnimationFrame để đếm số khớp nhịp với thanh bar
         const step = (timestamp: number) => {
           if (!startTime) startTime = timestamp;
           const elapsed = timestamp - startTime;
           const progress = Math.min(1, elapsed / duration);
           const eased = easeOutCubic(progress);
 
-          // Throttle React text state updates to every ~28ms (or final frame) to keep UI thread at 60 FPS
+          // Throttle: chỉ cập nhật state mỗi >= 28ms (hoặc ở frame cuối) để giảm số lần re-render (~18-20 lần/520ms)
           if (timestamp - lastEmitTime >= 28 || progress === 1) {
             lastEmitTime = timestamp;
             const nextState = {
@@ -155,6 +163,7 @@ export const CalorieRemainingCard: React.FC<CalorieRemainingCardProps> = React.m
         animId = requestAnimationFrame(step);
       }, startDelay);
 
+      // Dọn dẹp timer, animation frame và Animated.Value khi unmount hoặc prop thay đổi
       return () => {
         clearTimeout(timerId);
         if (animId) cancelAnimationFrame(animId);
@@ -175,6 +184,7 @@ export const CalorieRemainingCard: React.FC<CalorieRemainingCardProps> = React.m
       barProgress,
     ]);
 
+    // Ánh xạ barProgress (0 -> 1) sang phần trăm độ rộng ('0%' -> 'X%') cho từng thanh bar
     const mainBarWidth = barProgress.interpolate({
       inputRange: [0, 1],
       outputRange: ['0%', `${endCalPct}%`],
